@@ -1,0 +1,84 @@
+[
+  {
+    "question": "offline-first caching",
+    "expected": [
+      {"source": "project-live-sportsbook.md", "section_contains": "Actions"},
+      {"source": "project-modular-ble-platform.md", "section_contains": "Actions"},
+      {"source": "cv.md", "section_contains": "a live sportsbook company"}
+    ]
+  },
+  {
+    "question": "leading a team of engineers",
+    "expected": [
+      {"source": "cv.md", "section_contains": "a UK software agency"},
+      {"source": "cv.md", "section_contains": "a UK product studio"},
+      {"source": "project-modular-ble-platform.md", "section_contains": "Context"},
+      {"source": "project-legacy-android-migration.md", "section_contains": "Context"}
+    ]
+  },
+  {
+    "question": "payments and biometric security",
+    "expected": [
+      {"source": "project-live-sportsbook.md", "section_contains": "Actions"},
+      {"source": "project-modular-ble-platform.md", "section_contains": "Actions"},
+      {"source": "cv.md", "section_contains": "a live sportsbook company"}
+    ]
+  },
+  {
+    "question": "migrating a legacy codebase",
+    "expected": [
+      {"source": "project-legacy-android-migration.md", "section_contains": "Actions"},
+      {"source": "project-legacy-android-migration.md", "section_contains": "Context"},
+      {"source": "project-legacy-android-migration.md", "section_contains": "Results"}
+    ]
+  },
+  {
+    "question": "Bluetooth hardware communication",
+    "expected": [
+      {"source": "project-modular-ble-platform.md", "section_contains": "Actions"},
+      {"source": "cv.md", "section_contains": "a UK product studio"}
+    ]
+  },
+  {
+    "question": "reducing release time with CI/CD pipelines",
+    "expected": [
+      {"source": "project-live-sportsbook.md", "section_contains": "Actions"},
+      {"source": "project-modular-ble-platform.md", "section_contains": "Actions"},
+      {"source": "cv.md", "section_contains": "a live sportsbook company"},
+      {"source": "cv.md", "section_contains": "a UK product studio"},
+      {"source": "project-modular-ble-platform.md", "section_contains": "Results"}
+    ]
+  },
+  {
+    "question": "improving app stability with automated tests",
+    "expected": [
+      {"source": "project-live-sportsbook.md", "section_contains": "Actions"},
+      {"source": "project-legacy-android-migration.md", "section_contains": "Actions"},
+      {"source": "cv.md", "section_contains": "a live sportsbook company"},
+      {"source": "cv.md", "section_contains": "a UK software agency"}
+    ]
+  },
+  {
+    "question": "real-time data synchronization during live events",
+    "expected": [
+      {"source": "project-live-sportsbook.md", "section_contains": "Actions"},
+      {"source": "cv.md", "section_contains": "a live sportsbook company"}
+    ]
+  },
+  {
+    "question": "which Flutter state management libraries does he use",
+    "expected": [
+      {"source": "cv.md", "section_contains": "Skills"}
+    ]
+  },
+  {
+    "question": "what languages does he speak",
+    "expected": [
+      {"source": "cv.md", "section_contains": "Languages"}
+    ]
+  },
+  {
+    "question": "experience with Rust and embedded firmware development",
+    "expected": []
+  }
+]
