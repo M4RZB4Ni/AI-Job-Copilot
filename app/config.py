@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 
 from app.core.cost_logger import validate_price
 from app.core.exceptions import ConfigurationError, UsageValidationError
-from app.core.enums import ProviderName
+from app.core.enums import ChunkStrategy, ProviderName
 
 load_dotenv()
 
@@ -43,6 +43,13 @@ OPENAI_INPUT_COST_PER_MILLION = _optional_price("OPENAI_INPUT_COST_PER_MILLION")
 OPENAI_OUTPUT_COST_PER_MILLION = _optional_price("OPENAI_OUTPUT_COST_PER_MILLION")
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
+
+try:
+    CHUNK_STRATEGY = ChunkStrategy(
+        os.environ.get("CHUNK_STRATEGY", ChunkStrategy.SECTION.value).strip().lower()
+    )
+except ValueError:
+    raise ConfigurationError("CHUNK_STRATEGY must be 'section' or 'bullet'.") from None
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent

@@ -5,7 +5,7 @@ class DocumentChunk(BaseModel):
     source: str  # file name, e.g. "cv.md"
     section: str  # heading path, e.g. "Project: Demo > Results"
     chunk_index: int  # position within its section, 0 if the section was not split
-    text: str  # section path plus content, this is what gets embedded
+    text: str  # heading context plus content; this is what gets embedded
     estimated_tokens: int
     
 class SearchResult(BaseModel):
@@ -20,4 +20,4 @@ class SearchRequest(BaseModel):
     # answers with a 422 error by itself, and our code never runs.
     query: str = Field(min_length=1, max_length=500)
     # ge = "greater than or equal", le = "less than or equal": limit must be 1 to 10.
-    limit: int = Field(default=3, ge=1, le=10)    
+    limit: int = Field(default=3, ge=1, le=10)

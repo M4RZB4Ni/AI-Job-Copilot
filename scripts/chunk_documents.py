@@ -1,9 +1,10 @@
-from app.config import DATA_DIR
+from app.config import CHUNK_STRATEGY, DATA_DIR
 from app.services.chunking import chunk_directory
 
 
 def main() -> None:
-    chunks = chunk_directory(DATA_DIR)
+    chunks = chunk_directory(DATA_DIR, strategy=CHUNK_STRATEGY)
+    print(f"Chunk strategy: {CHUNK_STRATEGY.value}")
     print(f"Data directory: {DATA_DIR}")
     print(f"{len(chunks)} chunks\n")
     for number, chunk in enumerate(chunks, start=1):

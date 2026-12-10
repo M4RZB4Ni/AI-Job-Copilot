@@ -1,9 +1,9 @@
 import json
 
-from app.config import BASE_DIR
+from app.config import BASE_DIR, CHUNK_STRATEGY
 from app.models.chunk import SearchResult
 from app.services.embeddings import embed_query
-from app.services.vector_service import get_source_hashes, search
+from app.services.vector_service import get_source_hashes, get_source_strategies, search
 from scripts.sync_documents import file_hash  # reuse the hash function from the sync script
 
 SAMPLE_DIR = BASE_DIR / "data" / "sample"          # "/" joins path parts
@@ -34,16 +34,19 @@ def check_table_matches_sample() -> None:
     # (your private files), the numbers would be meaningless, so we stop here.
     stored = get_source_hashes()  # {file name: hash} for what is in the table now
     wanted = {path.name: file_hash(path.read_text(encoding="utf-8")) for path in SAMPLE_DIR.glob("*.md")}
-    if stored != wanted:  # two dicts are equal when they have the same keys and values
+    strategies = get_source_strategies()
+    if stored != wanted or strategies != {name: {CHUNK_STRATEGY} for name in wanted}:
         # SystemExit(message) prints the message and ends the program with an error code.
         raise SystemExit(
-            "The table does not contain data/sample. Set DATA_DIR=data/sample in .env, "
-            "open a NEW terminal, and run: python -m scripts.sync_documents"
+            "The table does not match data/sample and the configured CHUNK_STRATEGY. "
+            "Set DATA_DIR=data/sample and CHUNK_STRATEGY to the desired strategy, "
+            "then run: python -m scripts.sync_documents"
         )
 
 
 def main() -> None:
     check_table_matches_sample()
+    print(f"Chunk strategy: {CHUNK_STRATEGY.value}")
     questions = json.loads(QUESTIONS_FILE.read_text(encoding="utf-8"))  # text -> Python list of dicts
 
     hits = 0
@@ -72,7 +75,7 @@ def main() -> None:
         if rank is not None:
             hits += 1
             if rank == 1:
-             top1_hits += 1
+                top1_hits += 1
         reciprocal_sum += 1 / rank if rank else 0
         correct_slots += sum(flags)   # sum() of booleans counts the True values
         total_slots += len(flags)

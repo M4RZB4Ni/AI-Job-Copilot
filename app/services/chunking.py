@@ -2,6 +2,7 @@ from pathlib import Path
 import re
 
 from app.core.exceptions import ConfigurationError
+from app.core.enums import ChunkStrategy
 from app.models.chunk import DocumentChunk
 
 
@@ -52,13 +53,25 @@ def chunk_markdown(markdown: str, source: str) -> list[DocumentChunk]:
     return chunks
 
 
-def chunk_directory(data_dir: Path) -> list[DocumentChunk]:
+def chunk_document(
+    markdown: str, source: str, strategy: ChunkStrategy = ChunkStrategy.SECTION,
+) -> list[DocumentChunk]:
+    if strategy == ChunkStrategy.SECTION:
+        return chunk_markdown(markdown, source)
+    if strategy == ChunkStrategy.BULLET:
+        return chunk_markdown_bullets(markdown, source)
+    raise ConfigurationError("Chunk strategy must be 'section' or 'bullet'.")
+
+
+def chunk_directory(
+    data_dir: Path, strategy: ChunkStrategy = ChunkStrategy.SECTION,
+) -> list[DocumentChunk]:
     if not data_dir.is_dir():
         raise ConfigurationError(f"Data directory not found: {data_dir}")
     chunks: list[DocumentChunk] = []
     # glob("*.md") finds every markdown file, sorted() keeps the order stable.
     for file in sorted(data_dir.glob("*.md")):
-        chunks.extend(chunk_markdown(file.read_text(encoding="utf-8"), source=file.name))
+        chunks.extend(chunk_document(file.read_text(encoding="utf-8"), source=file.name, strategy=strategy))
     return chunks
 
 

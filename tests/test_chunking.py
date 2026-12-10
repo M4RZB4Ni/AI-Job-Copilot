@@ -1,4 +1,8 @@
 from app.services.chunking import chunk_markdown, chunk_markdown_bullets
+from app.services.chunking import chunk_directory
+from app.core.exceptions import ConfigurationError
+from app.core.enums import ChunkStrategy
+import pytest
 
 SAMPLE = """# Project: Demo
 
@@ -79,3 +83,11 @@ def test_bullet_strategy_handles_empty_documents_and_headingless_text():
     assert [c.text for c in chunks] == [
         "notes\n\nFirst paragraph.", "notes\n\nSecond paragraph.",
     ]
+
+
+def test_directory_selects_strategy_and_defaults_to_sections(tmp_path):
+    (tmp_path / "demo.md").write_text(SAMPLE, encoding="utf-8")
+    assert len(chunk_directory(tmp_path)) == 2
+    assert len(chunk_directory(tmp_path, strategy=ChunkStrategy.BULLET)) == 3
+    with pytest.raises(ConfigurationError):
+        chunk_directory(tmp_path, strategy="typo")

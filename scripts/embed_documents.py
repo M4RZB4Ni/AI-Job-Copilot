@@ -1,4 +1,4 @@
-from app.config import DATA_DIR
+from app.config import CHUNK_STRATEGY, DATA_DIR
 from app.services.chunking import chunk_directory
 from app.services.embeddings import EMBEDDING_DIM, embed_documents, embed_query
 
@@ -19,7 +19,7 @@ def similarity(a: list[float], b: list[float]) -> float:
 
 
 def main() -> None:
-    chunks = chunk_directory(DATA_DIR)
+    chunks = chunk_directory(DATA_DIR, strategy=CHUNK_STRATEGY)
     if not chunks:
         print(f"No chunks found in {DATA_DIR}")
         return
