@@ -43,3 +43,11 @@ $env:CHUNK_STRATEGY = 'bullet' # Use 'section' for the baseline.
 ```
 
 These environment settings apply to the current terminal. Run synchronization again after switching strategy; evaluation checks both the sample hashes and stored strategy before scoring.
+
+## Document ingestion service refactor
+
+- Moved source hashing, file reading, full ingestion, and incremental synchronization into app/services/document_ingestion.py. Callers provide the data directory and ChunkStrategy explicitly.
+- Ingestion returns a chunk count; synchronization returns a SyncResult with the source changes and embedded chunk counts. Services do not print CLI output.
+- The ingest and sync scripts now only load configuration, call the service, and display results. Evaluation imports hashing from the application service instead of another script.
+- Preserved the empty-ingestion behavior (keep existing rows), per-source synchronization replacements, and removal of sources absent from the selected directory.
+- Validation: 24 focused tests passed. Both CLI entry points and the evaluation guard passed against an isolated PostgreSQL schema, including a bullet-to-section switch. The existing searchable collection was not replaced by these checks.

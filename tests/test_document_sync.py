@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import sync_documents as sync
+from app.services import document_ingestion as sync
 from scripts import evaluate_retrieval as evaluation
 from app.core.enums import ChunkStrategy
 
@@ -17,8 +17,6 @@ def test_sync_rebuilds_on_strategy_change_with_unchanged_text(
 ):
     text = "# Demo\n## Actions\n- Built it.\n- Shipped it."
     (tmp_path / "demo.md").write_text(text, encoding="utf-8")
-    monkeypatch.setattr(sync, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(sync, "CHUNK_STRATEGY", current)
     monkeypatch.setattr(sync, "init_schema", Mock())
     monkeypatch.setattr(sync, "get_source_hashes", lambda: {"demo.md": sync.file_hash(text)})
     monkeypatch.setattr(sync, "get_source_strategies", lambda: {"demo.md": {previous}})
@@ -28,10 +26,12 @@ def test_sync_rebuilds_on_strategy_change_with_unchanged_text(
     monkeypatch.setattr(sync, "replace_source", replace)
     monkeypatch.setattr(sync, "delete_source", Mock())
 
-    sync.main()
+    result = sync.sync_documents(tmp_path, current)
 
     assert embed.called == rebuild
     assert replace.called == rebuild
+    assert result.changed_sources == (["demo.md"] if rebuild else [])
+    assert result.unchanged_sources == ([] if rebuild else ["demo.md"])
     if rebuild:
         args, kwargs = replace.call_args
         assert kwargs == {"strategy": current}
@@ -52,3 +52,60 @@ def test_evaluation_rejects_different_or_mixed_stored_strategies(tmp_path, monke
             evaluation.check_table_matches_sample()
     monkeypatch.setattr(evaluation, "get_source_strategies", lambda: {"demo.md": {ChunkStrategy.BULLET}})
     evaluation.check_table_matches_sample()
+
+
+def test_sync_reconciles_added_edited_empty_and_removed_sources(tmp_path, monkeypatch, capsys):
+    files = {
+        "added.md": "# Added\n- New content.",
+        "edited.md": "# Edited\n- Updated content.",
+        "empty.md": "# Empty",
+        "same.md": "# Same\n- Unchanged content.",
+    }
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    stored = {
+        "edited.md": sync.file_hash("old text"),
+        "empty.md": sync.file_hash("old text"),
+        "same.md": sync.file_hash(files["same.md"]),
+        "removed.md": sync.file_hash("old text"),
+    }
+    monkeypatch.setattr(sync, "init_schema", Mock())
+    monkeypatch.setattr(sync, "get_source_hashes", lambda: stored)
+    monkeypatch.setattr(sync, "get_source_strategies", lambda: {
+        name: {ChunkStrategy.SECTION} for name in stored
+    })
+    embed = Mock(side_effect=lambda texts: [[1.0] for _ in texts])
+    replace = Mock()
+    delete = Mock()
+    monkeypatch.setattr(sync, "embed_documents", embed)
+    monkeypatch.setattr(sync, "replace_source", replace)
+    monkeypatch.setattr(sync, "delete_source", delete)
+
+    result = sync.sync_documents(tmp_path, ChunkStrategy.SECTION)
+
+    assert result.added_sources == ["added.md"]
+    assert result.changed_sources == ["edited.md", "empty.md"]
+    assert result.removed_sources == ["removed.md"]
+    assert result.unchanged_sources == ["same.md"]
+    assert result.embedded_chunks == {"added.md": 1, "edited.md": 1}
+    assert embed.call_count == 2
+    assert [call.args[0] for call in replace.call_args_list] == ["added.md", "edited.md"]
+    assert [call.args[0] for call in delete.call_args_list] == ["empty.md", "removed.md"]
+    assert capsys.readouterr().out == ""
+
+
+def test_sync_embedding_failure_preserves_existing_source(tmp_path, monkeypatch):
+    (tmp_path / "demo.md").write_text("# Demo\nNew text.", encoding="utf-8")
+    monkeypatch.setattr(sync, "init_schema", Mock())
+    monkeypatch.setattr(sync, "get_source_hashes", lambda: {"demo.md": "old-hash"})
+    monkeypatch.setattr(sync, "get_source_strategies", lambda: {"demo.md": {ChunkStrategy.SECTION}})
+    monkeypatch.setattr(sync, "embed_documents", Mock(side_effect=RuntimeError("Model unavailable")))
+    replace = Mock()
+    delete = Mock()
+    monkeypatch.setattr(sync, "replace_source", replace)
+    monkeypatch.setattr(sync, "delete_source", delete)
+
+    with pytest.raises(RuntimeError, match="Model unavailable"):
+        sync.sync_documents(tmp_path, ChunkStrategy.SECTION)
+    replace.assert_not_called()
+    delete.assert_not_called()

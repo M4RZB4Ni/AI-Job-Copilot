@@ -4,7 +4,7 @@ from app.config import BASE_DIR, CHUNK_STRATEGY
 from app.models.chunk import SearchResult
 from app.services.embeddings import embed_query
 from app.services.vector_service import get_source_hashes, get_source_strategies, search
-from scripts.sync_documents import file_hash  # reuse the hash function from the sync script
+from app.services.document_ingestion import file_hash
 
 SAMPLE_DIR = BASE_DIR / "data" / "sample"          # "/" joins path parts
 QUESTIONS_FILE = BASE_DIR / "eval" / "questions.json"
