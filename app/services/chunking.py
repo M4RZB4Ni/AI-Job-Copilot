@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 from app.core.exceptions import ConfigurationError
 from app.models.chunk import DocumentChunk
@@ -58,4 +59,71 @@ def chunk_directory(data_dir: Path) -> list[DocumentChunk]:
     # glob("*.md") finds every markdown file, sorted() keeps the order stable.
     for file in sorted(data_dir.glob("*.md")):
         chunks.extend(chunk_markdown(file.read_text(encoding="utf-8"), source=file.name))
+    return chunks
+
+
+def _split_bullets_and_paragraphs(body: str) -> list[str]:
+    """Keep continuation lines and nested lists with their parent bullet."""
+    pieces: list[str] = []
+    lines: list[str] = []
+    bullet_indent: int | None = None
+    blank_before = False
+
+    def save() -> None:
+        if lines:
+            pieces.append("\n".join(lines).strip())
+            lines.clear()
+
+    for line in body.splitlines():
+        if not line.strip():
+            blank_before = True
+            continue
+
+        expanded = line.expandtabs(4)
+        indent = len(expanded) - len(expanded.lstrip())
+        bullet = re.match(r"^\s*(?:[-+*]|\d+[.)])\s+", expanded)
+
+        if bullet:
+            if bullet_indent is None or indent <= bullet_indent:
+                save()
+                bullet_indent = indent
+        elif blank_before and (bullet_indent is None or indent <= bullet_indent):
+            save()
+            bullet_indent = None
+
+        if blank_before and lines:
+            lines.append("")
+        lines.append(line)
+        blank_before = False
+
+    save()
+    return pieces
+
+
+def chunk_markdown_bullets(markdown: str, source: str) -> list[DocumentChunk]:
+    """Split section bodies into bullets or paragraphs, retaining parent metadata.
+
+    This handles the project's plain Markdown documents, not arbitrary Markdown
+    constructs such as fenced code blocks or tables. Standalone Tech sections
+    are skipped in this strategy; their content is often a list of keywords.
+    """
+    chunks: list[DocumentChunk] = []
+    for section in chunk_markdown(markdown, source):
+        headings = section.section.split(" > ")
+        if headings[-1].casefold() == "tech":
+            continue
+
+        # Embed only the document title and last heading, but keep the full
+        # section path in metadata so retrieval can identify the parent.
+        prefix = " > ".join([headings[0], headings[-1]]) if len(headings) > 1 else headings[0]
+        body = section.text.split("\n\n", 1)[1]
+        for index, piece in enumerate(_split_bullets_and_paragraphs(body)):
+            text = f"{prefix}\n\n{piece}"
+            chunks.append(DocumentChunk(
+                source=source,
+                section=section.section,
+                chunk_index=index,
+                text=text,
+                estimated_tokens=len(text) // 4,
+            ))
     return chunks
