@@ -77,3 +77,51 @@ def test_bulk_write_and_grouping_keep_sources_distinct_and_use_stored_context(st
     assert store.get_source_hashes() == {"a.md": "hash-a", "b.md": "hash-b"}
     store.delete_source("a.md")
     assert [r.source for r in retrieval.search_sections(vector())] == ["b.md"]
+
+
+def test_job_analysis_with_real_retrieval_and_fake_provider(store):
+    import asyncio
+    import json
+    from unittest.mock import AsyncMock
+
+    from app.config import BASE_DIR
+    from app.models.llm import ProviderResponse
+    from app.services.llm import analyze_job_posting
+
+    # Embeddings and PostgreSQL are real; the external LLM and usage logger are fake.
+    document_ingestion.ingest_documents(BASE_DIR / "data" / "sample", ChunkStrategy.BULLET)
+    posting = "Senior Flutter engineer: build secure payments with Adyen and biometric authentication."
+
+    class FakeProvider:
+        name = "fake"
+        model = "fake-grounded-analysis"
+        input_price_per_million = None
+        output_price_per_million = None
+
+        async def extract_structured(self, prompt, **kwargs):
+            data = json.loads(prompt.split("INPUT_JSON:\n", 1)[1])
+            assert data["job_posting"] == posting
+            experience = next(entry for entry in data["retrieved_experience"]
+                              if entry["source"] == "project-live-sportsbook.md")
+            assert "Adyen" in experience["text"]
+            assert "biometric authentication" in experience["text"]
+            assert "matching_experience" in kwargs["schema"]["properties"]
+            return ProviderResponse(
+                output={
+                    "role": "Flutter Engineer", "seniority": "Senior",
+                    "key_requirements": ["Secure payments"], "red_flags": [],
+                    "matching_experience": [{
+                        "requirement": "Secure payments",
+                        "experience": "Integrated Adyen, Apple Pay, and Google Pay with biometric authentication.",
+                    }],
+                    "tailored_suggestions": ["Highlight the sportsbook payment integration experience."],
+                    "gaps": [],
+                },
+                model=self.model, input_tokens=100, output_tokens=50,
+            )
+
+    logger = AsyncMock()
+    result = asyncio.run(analyze_job_posting(posting, provider=FakeProvider(), usage_logger=logger))
+    assert "Adyen" in result.matching_experience[0].experience
+    assert "sportsbook" in result.tailored_suggestions[0]
+    logger.log_usage.assert_awaited_once()

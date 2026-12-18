@@ -21,6 +21,9 @@ class FakeProvider:
                 "seniority": "Senior",
                 "key_requirements": ["Python"],
                 "red_flags": [],
+                "matching_experience": [],
+                "tailored_suggestions": [],
+                "gaps": ["No supporting experience was established by this provider smoke test."],
             },
             model=self.model,
             input_tokens=100,
@@ -39,4 +42,5 @@ async def main():
         print(await logger.get_total_usage(model="fake-gpt"))
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

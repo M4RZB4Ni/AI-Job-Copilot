@@ -3,8 +3,8 @@ def error_detail(error: Exception) -> str:
     body = getattr(error, "body", None)
     if isinstance(body, dict):
         inner = body.get("error")
-        if isinstance(inner, dict) and isinstance(inner.get("message"), str):
+        if isinstance(inner, dict) and isinstance(inner.get("message"), str) and inner["message"].strip():
             return inner["message"]
-        if isinstance(body.get("message"), str):
+        if isinstance(body.get("message"), str) and body["message"].strip():
             return body["message"]
     return str(error)

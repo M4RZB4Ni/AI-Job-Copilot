@@ -76,3 +76,13 @@ $env:CHUNK_STRATEGY = 'bullet'
 ```
 
 Use --mode chunks on the same bullet data to reproduce raw bullet retrieval. For the original section baseline, switch CHUNK_STRATEGY to section and run sync before evaluating in chunks mode. Changing the selected directory reconciles the collection to that directory.
+
+## Task #13 — retrieval-backed job analysis
+
+- POST /analyze now embeds the posting and retrieves up to three unique parent sections before calling the configured LLM provider. Blocking embedding and database retrieval run in a worker thread.
+- The prompt includes the original posting plus each section's source, path, and stored parent text. Each section is capped at 4,000 characters with an explicit truncation flag. Job postings and retrieved documents are identified as untrusted input data.
+- Preserved role, seniority, key_requirements, and red_flags. Added matching_experience (requirement/experience pairs), tailored_suggestions, and gaps (insufficient retrieved evidence, rather than assertions that a skill is absent). The Pydantic response model also defines the provider's JSON schema.
+- Empty retrieval permits posting analysis but requires empty experience/suggestion lists. Retrieval failures stop before a provider call. Billable responses are logged before schema validation or rejection of unsupported no-context suggestions.
+- Updated the old usage tests for the provider abstraction and fixed blank provider error messages to use their SDK fallback. Manual HTTP/provider smoke scripts now run only when invoked directly, so pytest collection cannot trigger their calls.
+- Validation: the full test suite passed 72 tests plus 61 subtests, with six database tests skipped by default. All three retrieval/database integration tests then passed separately in isolated PostgreSQL schemas. The new integration case uses real cached embeddings and sample documents with a fake LLM provider and fake usage logger; it verifies that the sportsbook payment evidence reaches the prompt and the analysis returns experience-specific suggestions.
+- No paid LLM calls were made. Live-provider output quality remains unverified. Prompt instructions do not guarantee faithful output; per-suggestion citations and source validation remain task #14. A single posting embedding is used for retrieval, and evidence outside the selected sections or truncated excerpts may be missed.

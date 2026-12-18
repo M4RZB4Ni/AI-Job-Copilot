@@ -16,6 +16,8 @@ with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}):
 
 from app.core.cost_logger import CostLogger
 from app.core.exceptions import JobAnalysisError, UsageLogError
+from app.core.exceptions import LLMProviderError
+from app.services.providers import anthropic_provider
 
 
 class AnalysisUsageTests(unittest.IsolatedAsyncioTestCase):
@@ -27,20 +29,23 @@ class AnalysisUsageTests(unittest.IsolatedAsyncioTestCase):
             content=[SimpleNamespace(type="tool_use", input={
                 "role": "Engineer", "seniority": "Senior",
                 "key_requirements": ["Python"], "red_flags": [],
+                "matching_experience": [], "tailored_suggestions": [], "gaps": [],
             })],
         )
         self.create = AsyncMock(return_value=self.response)
+        self.provider = anthropic_provider.AnthropicProvider(
+            "test-key", "claude-sonnet-5", Decimal(2), Decimal(10),
+        )
         self.patches = [
-            patch.object(llm.client.messages, "create", self.create),
-            patch.object(llm, "ANTHROPIC_INPUT_COST_PER_MILLION", Decimal(2)),
-            patch.object(llm, "ANTHROPIC_OUTPUT_COST_PER_MILLION", Decimal(10)),
+            patch.object(self.provider._client.messages, "create", self.create),
+            patch.object(llm, "_retrieve_experience", return_value=[]),
         ]
         for mock_patch in self.patches:
             mock_patch.start()
             self.addCleanup(mock_patch.stop)
 
     async def test_success_logs_provider_model_tokens_and_cost(self):
-        result = await llm.analyze_job_posting("Engineer posting", usage_logger=self.usage_logger)
+        result = await llm.analyze_job_posting("Engineer posting", provider=self.provider, usage_logger=self.usage_logger)
         self.assertEqual(result.role, "Engineer")
         self.usage_logger.log_usage.assert_awaited_once_with(
             endpoint="/analyze", model="claude-sonnet-5",
@@ -50,7 +55,7 @@ class AnalysisUsageTests(unittest.IsolatedAsyncioTestCase):
     async def test_billable_response_is_logged_before_parse_failure(self):
         self.response.content = []
         with self.assertRaises(JobAnalysisError):
-            await llm.analyze_job_posting("Engineer posting", usage_logger=self.usage_logger)
+            await llm.analyze_job_posting("Engineer posting", provider=self.provider, usage_logger=self.usage_logger)
         self.usage_logger.log_usage.assert_awaited_once()
 
     async def test_database_failure_preserves_analysis(self):
@@ -62,27 +67,27 @@ class AnalysisUsageTests(unittest.IsolatedAsyncioTestCase):
                 pool.connection.return_value.__aenter__.return_value = connection
                 with patch("app.core.cost_logger.AsyncConnectionPool", return_value=pool):
                     usage_logger = CostLogger("postgresql://localhost/test")
-                result = await llm.analyze_job_posting("Engineer posting", usage_logger=usage_logger)
+                result = await llm.analyze_job_posting("Engineer posting", provider=self.provider, usage_logger=usage_logger)
                 self.assertEqual(result.role, "Engineer")
 
     async def test_empty_input_does_not_call_provider_or_log_usage(self):
         with self.assertRaises(JobAnalysisError):
-            await llm.analyze_job_posting(" ", usage_logger=self.usage_logger)
+            await llm.analyze_job_posting(" ", provider=self.provider, usage_logger=self.usage_logger)
         self.create.assert_not_awaited()
         self.usage_logger.log_usage.assert_not_awaited()
 
     async def test_provider_connection_failure_is_not_logged_as_usage(self):
-        self.create.side_effect = llm.APIConnectionError(
+        self.create.side_effect = anthropic_provider.APIConnectionError(
             request=HTTPRequest("POST", "https://example.test/messages")
         )
-        with self.assertRaises(JobAnalysisError):
-            await llm.analyze_job_posting("Engineer posting", usage_logger=self.usage_logger)
+        with self.assertRaises(LLMProviderError):
+            await llm.analyze_job_posting("Engineer posting", provider=self.provider, usage_logger=self.usage_logger)
         self.usage_logger.log_usage.assert_not_awaited()
 
     async def test_api_errors_use_specific_provider_message_and_existing_status(self):
         cases = [
-            (llm.BadRequestError, 400, 400, "Invalid request sent to Claude API"),
-            (llm.APIStatusError, 500, 502, "Claude API error"),
+            (anthropic_provider.BadRequestError, 400, 400, "Claude API rejected the request"),
+            (anthropic_provider.APIStatusError, 500, 502, "Claude API error"),
         ]
         for error_type, provider_status, app_status, prefix in cases:
             with self.subTest(error_type=error_type):
@@ -94,8 +99,8 @@ class AnalysisUsageTests(unittest.IsolatedAsyncioTestCase):
                     ),
                     body={"error": {"message": "Specific provider message"}},
                 )
-                with self.assertRaises(JobAnalysisError) as caught:
-                    await llm.analyze_job_posting("Engineer posting", usage_logger=self.usage_logger)
+                with self.assertRaises(LLMProviderError) as caught:
+                    await llm.analyze_job_posting("Engineer posting", provider=self.provider, usage_logger=self.usage_logger)
                 self.assertEqual(caught.exception.status_code, app_status)
                 self.assertEqual(caught.exception.message, f"{prefix}: Specific provider message")
         self.usage_logger.log_usage.assert_not_awaited()
@@ -109,7 +114,7 @@ class AnalysisUsageTests(unittest.IsolatedAsyncioTestCase):
             {"error": {"message": ""}}, {"error": {"message": "   "}},
         ]
         for error_type, provider_status, app_status in (
-            (llm.BadRequestError, 400, 400), (llm.APIStatusError, 500, 502)
+            (anthropic_provider.BadRequestError, 400, 400), (anthropic_provider.APIStatusError, 500, 502)
         ):
             for body in bodies:
                 with self.subTest(error_type=error_type, body=body):
@@ -121,18 +126,18 @@ class AnalysisUsageTests(unittest.IsolatedAsyncioTestCase):
                         ),
                         body=body,
                     )
-                    with self.assertRaises(JobAnalysisError) as caught:
-                        await llm.analyze_job_posting("Engineer posting", usage_logger=self.usage_logger)
+                    with self.assertRaises(LLMProviderError) as caught:
+                        await llm.analyze_job_posting("Engineer posting", provider=self.provider, usage_logger=self.usage_logger)
                     self.assertEqual(caught.exception.status_code, app_status)
                     self.assertTrue(caught.exception.message.endswith(": SDK fallback message"))
         self.usage_logger.log_usage.assert_not_awaited()
 
     async def test_timeout_uses_specific_handler_before_connection_handler(self):
-        self.create.side_effect = llm.APITimeoutError(
+        self.create.side_effect = anthropic_provider.APITimeoutError(
             request=HTTPRequest("POST", "https://example.test/messages")
         )
-        with self.assertRaises(JobAnalysisError) as caught:
-            await llm.analyze_job_posting("Engineer posting", usage_logger=self.usage_logger)
+        with self.assertRaises(LLMProviderError) as caught:
+            await llm.analyze_job_posting("Engineer posting", provider=self.provider, usage_logger=self.usage_logger)
         self.assertEqual(caught.exception.status_code, 504)
         self.usage_logger.log_usage.assert_not_awaited()
 
