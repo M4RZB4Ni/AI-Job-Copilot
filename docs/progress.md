@@ -51,3 +51,28 @@ These environment settings apply to the current terminal. Run synchronization ag
 - The ingest and sync scripts now only load configuration, call the service, and display results. Evaluation imports hashing from the application service instead of another script.
 - Preserved the empty-ingestion behavior (keep existing rows), per-source synchronization replacements, and removal of sources absent from the selected directory.
 - Validation: 24 focused tests passed. Both CLI entry points and the evaluation guard passed against an isolated PostgreSQL schema, including a bullet-to-section switch. The existing searchable collection was not replaced by these checks.
+
+## Task #33 — small-to-big retrieval
+
+- Each chunk now stores the full parent section in section_text, alongside the unchanged text used for embedding. Sync rebuilds legacy sources missing this context even when their content hashes and strategies are unchanged.
+- Added an application retrieval service that searches ten candidate chunks, groups by (source, section), and returns up to the requested number of unique sections. Each score is the best matched chunk score; matched pieces remain ordered by score. A concentrated candidate pool can yield fewer sections than requested.
+- POST /search now uses grouped retrieval. Existing text remains the highest-scoring matching chunk; the additive section_text field contains full parent context, and matched_bullets includes each matched piece's text, score, and chunk_index. With section-strategy data, a matched piece is a whole section; use bullet-strategy data for the small-to-big experiment.
+- Kept raw vector search and the default evaluation mode available for baseline comparison. Added --mode small-to-big, which requires synchronized bullet data and checks every query for duplicate parent sections.
+- Re-ran all three variants in an isolated PostgreSQL schema with the same sample documents, embedding model, questions, and final top-three limit:
+  - Hit rate @3: section 9/10 (90%); bullet 9/10 (90%); small-to-big 9/10 (90%).
+  - Hit rate @1: section 5/10 (50%); bullet 9/10 (90%); small-to-big 9/10 (90%).
+  - Mean reciprocal rank: section 0.70; bullet 0.90; small-to-big 0.90.
+  - Precision @3 under current labels: section 14/30 (47%); bullet 21/30 (70%); small-to-big 15/30 (50%).
+- Grouped results contained no duplicate (source, section) pairs. The state-management question still missed. Grouping replaces repeated bullets with other sections, so bullet precision and unique-section precision describe different result units; these measurements do not establish whether extra context improves generation.
+- Validation: 34 focused unit/API tests and two isolated PostgreSQL integration tests passed. Coverage includes grouping, cross-source headings, best scores, API response fields, candidate limits, missing parent context, and legacy-table migration followed by sync. Upgraded the four local sample sources with parent context while preserving the section strategy.
+
+To evaluate the small-to-big variant in PowerShell:
+
+```powershell
+$env:DATA_DIR = 'data/sample'
+$env:CHUNK_STRATEGY = 'bullet'
+.\venv\Scripts\python.exe -m scripts.sync_documents
+.\venv\Scripts\python.exe -m scripts.evaluate_retrieval --mode small-to-big
+```
+
+Use --mode chunks on the same bullet data to reproduce raw bullet retrieval. For the original section baseline, switch CHUNK_STRATEGY to section and run sync before evaluating in chunks mode. Changing the selected directory reconciles the collection to that directory.

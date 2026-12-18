@@ -6,7 +6,7 @@ from psycopg import sql
 from app.config import DATABASE_URL
 from app.core.exceptions import ConfigurationError, VectorStoreError
 from app.core.enums import ChunkStrategy
-from app.models.chunk import DocumentChunk, SearchResult
+from app.models.chunk import DocumentChunk, ChunkSearchResult
 from app.services.embeddings import EMBEDDING_DIM
 
 logger = logging.getLogger(__name__)
@@ -47,6 +47,8 @@ def init_schema() -> None:
             "ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS "
             "chunk_strategy TEXT NOT NULL DEFAULT 'section'"
         )
+        # Leave legacy rows NULL so sync can detect and rebuild their context.
+        conn.execute("ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS section_text TEXT")
 
 
 def replace_all_chunks(
@@ -57,7 +59,7 @@ def replace_all_chunks(
     # The list comprehension builds one tuple per row, in the column order of the INSERT.
     rows = [
         (chunk.source, chunk.section, chunk.chunk_index, chunk.text, _to_vector_text(vector),
-         (source_hashes or {}).get(chunk.source), strategy.value)
+         (source_hashes or {}).get(chunk.source), strategy.value, chunk.section_text)
         for chunk, vector in zip(chunks, vectors, strict=True)
     ]
     with _connect() as conn:
@@ -67,22 +69,23 @@ def replace_all_chunks(
         with conn.cursor() as cursor:
             cursor.executemany(
                 """
-                INSERT INTO document_chunks (source, section, chunk_index, text, embedding, source_hash, chunk_strategy)
-                VALUES (%s, %s, %s, %s, %s::vector, %s, %s)
+                INSERT INTO document_chunks (source, section, chunk_index, text, embedding, source_hash, chunk_strategy, section_text)
+                VALUES (%s, %s, %s, %s, %s::vector, %s, %s, %s)
                 """,
                 rows,
             )
 
 
-def search(query_vector: list[float], limit: int = 3) -> list[SearchResult]:
+def search(query_vector: list[float], limit: int = 3) -> list[ChunkSearchResult]:
     vector_text = _to_vector_text(query_vector)
     try:
         with _connect() as conn:
             rows = conn.execute(
                 """
-                SELECT source, section, text, 1 - (embedding <=> %s::vector) AS score
+                SELECT source, section, text, 1 - (embedding <=> %s::vector) AS score,
+                       chunk_index, section_text
                 FROM document_chunks
-                ORDER BY embedding <=> %s::vector
+                ORDER BY embedding <=> %s::vector, source, section, chunk_index, id
                 LIMIT %s
                 """,
                 (vector_text, vector_text, limit),
@@ -96,7 +99,8 @@ def search(query_vector: list[float], limit: int = 3) -> list[SearchResult]:
             "Search is unavailable: check that the database is running and documents were ingested."
         ) from error
     return [
-        SearchResult(source=row[0], section=row[1], text=row[2], score=row[3])
+        ChunkSearchResult(source=row[0], section=row[1], text=row[2], score=row[3],
+                          chunk_index=row[4], section_text=row[5])
         for row in rows
     ]
     
@@ -123,12 +127,22 @@ def get_source_strategies() -> dict[str, set[ChunkStrategy]]:
     return strategies
 
 
+def get_sources_missing_section_text() -> set[str]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT DISTINCT source FROM document_chunks "
+            "WHERE section_text IS NULL OR BTRIM(section_text) = ''"
+        ).fetchall()
+    return {row[0] for row in rows}
+
+
 def replace_source(
     source: str, source_hash: str, chunks: list[DocumentChunk], vectors: list[list[float]],
     *, strategy: ChunkStrategy = ChunkStrategy.SECTION,
 ) -> None:
     rows = [
-        (chunk.source, chunk.section, chunk.chunk_index, chunk.text, _to_vector_text(vector), source_hash, strategy.value)
+        (chunk.source, chunk.section, chunk.chunk_index, chunk.text, _to_vector_text(vector),
+         source_hash, strategy.value, chunk.section_text)
         for chunk, vector in zip(chunks, vectors, strict=True)
     ]
     with _connect() as conn:
@@ -138,8 +152,8 @@ def replace_source(
         with conn.cursor() as cursor:
             cursor.executemany(
                 """
-                INSERT INTO document_chunks (source, section, chunk_index, text, embedding, source_hash, chunk_strategy)
-                VALUES (%s, %s, %s, %s, %s::vector, %s, %s)
+                INSERT INTO document_chunks (source, section, chunk_index, text, embedding, source_hash, chunk_strategy, section_text)
+                VALUES (%s, %s, %s, %s, %s::vector, %s, %s, %s)
                 """,
                 rows,
             )

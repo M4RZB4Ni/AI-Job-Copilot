@@ -1,4 +1,3 @@
-from pydantic import BaseModel
 from pydantic import BaseModel, Field
 
 class DocumentChunk(BaseModel):
@@ -6,6 +5,7 @@ class DocumentChunk(BaseModel):
     section: str  # heading path, e.g. "Project: Demo > Results"
     chunk_index: int  # position within its section, 0 if the section was not split
     text: str  # heading context plus content; this is what gets embedded
+    section_text: str  # full parent section; stored as context, not embedded
     estimated_tokens: int
     
 class SearchResult(BaseModel):
@@ -13,6 +13,23 @@ class SearchResult(BaseModel):
     section: str
     text: str
     score: float  # cosine similarity: closer to 1 means closer in meaning    
+
+
+class ChunkSearchResult(SearchResult):
+    chunk_index: int
+    section_text: str | None = None  # None for legacy rows awaiting synchronization
+
+
+class MatchedBullet(BaseModel):
+    chunk_index: int
+    text: str
+    score: float
+
+
+class SectionSearchResult(SearchResult):
+    # text remains the best matching chunk for existing consumers.
+    section_text: str
+    matched_bullets: list[MatchedBullet]
     
     
 class SearchRequest(BaseModel):

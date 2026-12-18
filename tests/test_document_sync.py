@@ -7,6 +7,11 @@ from scripts import evaluate_retrieval as evaluation
 from app.core.enums import ChunkStrategy
 
 
+@pytest.fixture(autouse=True)
+def stored_context_is_current(monkeypatch):
+    monkeypatch.setattr(sync, "get_sources_missing_section_text", lambda: set())
+
+
 @pytest.mark.parametrize("previous,current,rebuild", [
     (ChunkStrategy.SECTION, ChunkStrategy.BULLET, True),
     (ChunkStrategy.BULLET, ChunkStrategy.SECTION, True),
@@ -109,3 +114,20 @@ def test_sync_embedding_failure_preserves_existing_source(tmp_path, monkeypatch)
         sync.sync_documents(tmp_path, ChunkStrategy.SECTION)
     replace.assert_not_called()
     delete.assert_not_called()
+
+
+def test_sync_rebuilds_legacy_source_with_missing_parent_context(tmp_path, monkeypatch):
+    text = "# Demo\n## Actions\n- Built it.\n- Shipped it."
+    (tmp_path / "demo.md").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(sync, "init_schema", Mock())
+    monkeypatch.setattr(sync, "get_source_hashes", lambda: {"demo.md": sync.file_hash(text)})
+    monkeypatch.setattr(sync, "get_source_strategies", lambda: {"demo.md": {ChunkStrategy.BULLET}})
+    monkeypatch.setattr(sync, "get_sources_missing_section_text", lambda: {"demo.md"})
+    monkeypatch.setattr(sync, "embed_documents", lambda texts: [[1.0] for _ in texts])
+    replace = Mock()
+    monkeypatch.setattr(sync, "replace_source", replace)
+
+    result = sync.sync_documents(tmp_path, ChunkStrategy.BULLET)
+
+    assert result.changed_sources == ["demo.md"]
+    assert all("- Built it.\n- Shipped it." in c.section_text for c in replace.call_args.args[2])

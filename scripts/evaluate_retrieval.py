@@ -1,10 +1,13 @@
+import argparse
 import json
 
 from app.config import BASE_DIR, CHUNK_STRATEGY
+from app.core.enums import ChunkStrategy, RetrievalMode
 from app.models.chunk import SearchResult
 from app.services.embeddings import embed_query
 from app.services.vector_service import get_source_hashes, get_source_strategies, search
 from app.services.document_ingestion import file_hash
+from app.services.retrieval import search_sections
 
 SAMPLE_DIR = BASE_DIR / "data" / "sample"          # "/" joins path parts
 QUESTIONS_FILE = BASE_DIR / "eval" / "questions.json"
@@ -44,9 +47,13 @@ def check_table_matches_sample() -> None:
         )
 
 
-def main() -> None:
+def main(mode: RetrievalMode = RetrievalMode.CHUNKS) -> None:
+    if mode == RetrievalMode.SMALL_TO_BIG and CHUNK_STRATEGY != ChunkStrategy.BULLET:
+        raise SystemExit("Small-to-big evaluation requires CHUNK_STRATEGY=bullet and synchronized bullet data.")
     check_table_matches_sample()
     print(f"Chunk strategy: {CHUNK_STRATEGY.value}")
+    print(f"Retrieval mode: {mode.value}")
+    search_function = search_sections if mode == RetrievalMode.SMALL_TO_BIG else search
     questions = json.loads(QUESTIONS_FILE.read_text(encoding="utf-8"))  # text -> Python list of dicts
 
     hits = 0
@@ -56,7 +63,11 @@ def main() -> None:
     correct_slots = 0      # how many returned results were correct
     total_slots = 0        # how many results were returned in total
     for item in questions:
-        results = search(embed_query(item["question"]), limit=TOP_K)
+        results = search_function(embed_query(item["question"]), limit=TOP_K)
+        if mode == RetrievalMode.SMALL_TO_BIG:
+            keys = [(result.source, result.section) for result in results]
+            if len(keys) != len(set(keys)):
+                raise RuntimeError("Small-to-big retrieval returned duplicate parent sections.")
         expected = item["expected"]
 
         if not expected:
@@ -95,4 +106,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Evaluate chunk or small-to-big retrieval on sample data.")
+    parser.add_argument("--mode", choices=[mode.value for mode in RetrievalMode], default=RetrievalMode.CHUNKS.value)
+    main(RetrievalMode(parser.parse_args().mode))

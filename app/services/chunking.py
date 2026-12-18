@@ -31,6 +31,7 @@ def chunk_markdown(markdown: str, source: str) -> list[DocumentChunk]:
                     section=path,
                     chunk_index=0,
                     text=text,
+                    section_text=text,
                     estimated_tokens=len(text) // 4,  # "//" = integer division (Dart: ~/)
                 )
             )
@@ -137,6 +138,7 @@ def chunk_markdown_bullets(markdown: str, source: str) -> list[DocumentChunk]:
                 section=section.section,
                 chunk_index=index,
                 text=text,
+                section_text=section.text,
                 estimated_tokens=len(text) // 4,
             ))
     return chunks

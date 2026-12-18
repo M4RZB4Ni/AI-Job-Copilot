@@ -10,6 +10,7 @@ from app.services.vector_service import (
     delete_source,
     get_source_hashes,
     get_source_strategies,
+    get_sources_missing_section_text,
     init_schema,
     replace_all_chunks,
     replace_source,
@@ -62,12 +63,14 @@ def sync_documents(data_dir: Path, strategy: ChunkStrategy) -> SyncResult:
     init_schema()
     stored = get_source_hashes()
     strategies = get_source_strategies()
+    missing_context = get_sources_missing_section_text()
     hashes = {name: file_hash(text) for name, text in files.items()}
 
     added = [name for name in files if name not in stored]
     changed = [
         name for name in files if name in stored and (
             stored[name] != hashes[name] or strategies.get(name) != {strategy}
+            or name in missing_context
         )
     ]
     removed = [name for name in stored if name not in files]

@@ -8,3 +8,8 @@ class ProviderName(Enum):
 class ChunkStrategy(Enum):
     SECTION = "section"
     BULLET = "bullet"
+
+
+class RetrievalMode(Enum):
+    CHUNKS = "chunks"
+    SMALL_TO_BIG = "small-to-big"

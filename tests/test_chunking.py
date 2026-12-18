@@ -19,6 +19,7 @@ def test_sections_become_chunks_with_full_path():
     chunks = chunk_markdown(SAMPLE, source="demo.md")
     assert [c.section for c in chunks] == ["Project: Demo > Actions", "Project: Demo > Results"]
     assert all(c.source == "demo.md" for c in chunks)
+    assert all(c.section_text == c.text for c in chunks)
     assert "Built a thing." in chunks[0].text
 
 
@@ -35,6 +36,8 @@ def test_bullets_keep_parent_path_and_use_only_title_and_last_heading():
     assert [c.chunk_index for c in chunks] == [0, 1]
     assert all(c.section == "CV > Experience > Actions" for c in chunks)
     assert all(c.source == "cv.md" for c in chunks)
+    assert all(c.section_text == "CV > Experience > Actions\n\n- Built it.\n- Shipped it." for c in chunks)
+    assert "Shipped it." not in chunks[0].text
 
 
 def test_paragraphs_are_split_but_wrapped_lines_stay_together():
